@@ -33,7 +33,7 @@ export default function App() {
           </span>
           <div>
             <div className="text-sm font-semibold text-white">IoT Intrusion Detection</div>
-            <div className="text-xs text-slate-500">CIC-IoT-2023</div>
+            <div className="text-xs text-slate-500">CIC-IoT-2023 · CI/CD demo</div>
           </div>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:pb-0">
