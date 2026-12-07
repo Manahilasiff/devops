@@ -1,0 +1,31 @@
+# Runs the whole app with one command:  docker compose up --build
+#   frontend -> http://localhost:3000   (nginx + React build, forwards /api to the backend)
+#   backend  -> http://localhost:8000   (FastAPI + Phase 1 models)
+services:
+  backend:
+    build:
+      context: .                     # project root: the image needs phase1_outputs/
+      dockerfile: backend/Dockerfile
+    container_name: nids-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - analyses:/app/backend/analyses   # keeps the History after the containers are removed
+    healthcheck:                          # "Up" is not enough: wait until the models are loaded
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  frontend:
+    build: ./frontend
+    container_name: nids-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  analyses:

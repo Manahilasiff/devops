@@ -79,6 +79,47 @@ Open http://localhost:5173. The frontend forwards every `/api/...` request to po
 
 On Windows PowerShell, if `npm` is blocked by the script policy, use `npm.cmd install` and `npm.cmd run dev` instead.
 
+## Run it with Docker (one command)
+
+Requires Docker Desktop to be running. From the project folder:
+
+```bash
+docker compose up --build
+```
+
+| Service | Image built from | Open |
+|---|---|---|
+| `frontend` (container `nids-frontend`) | `frontend/Dockerfile`: Node 22 builds the React app, then nginx serves it and forwards `/api/*` to the backend | http://localhost:3000 |
+| `backend` (container `nids-backend`) | `backend/Dockerfile`: Python 3.12 + FastAPI + only the 7 Phase 1 files the API needs | http://localhost:8000/api/health |
+
+- The frontend waits until the backend's health check passes, which means the models have loaded. `Up` alone does not
+  prove that.
+- Saved analyses are kept in the Docker volume `analyses`, so the History survives `docker compose down`. Use
+  `docker compose down -v` to delete them as well.
+- Datasets, notebooks, `node_modules` and `.git` are kept out of the build by `.dockerignore` and
+  `frontend/.dockerignore`.
+
+Useful commands:
+
+```bash
+docker compose up -d --build
+```
+
+```bash
+docker compose ps
+```
+
+```bash
+docker compose logs -f
+```
+
+```bash
+docker compose down
+```
+
+If you see "port is already allocated", another program is using port 8000 or 3000. For example, the backend may still
+be running from a terminal. Stop it, then try again.
+
 ## Using it
 
 1. **Analyze:** drag a CSV in (or click to choose one), check the record count, then press **Analyse**. The results appear
@@ -142,7 +183,11 @@ ID; 500 if the models cannot be loaded.
 ## Project layout
 
 ```
+compose.yaml         runs frontend + backend containers together
+.dockerignore        build context allow-list for the backend image
+.github/workflows/   ci.yml (build, tests, Docker), deploy.yml (GitHub Pages)
 backend/
+  Dockerfile         backend image
   main.py            FastAPI routes
   engine.py          loads Phase 1 files, preprocessing, predictions, recommendation engine
   storage.py         saves and loads analyses as JSON files
@@ -151,6 +196,8 @@ backend/
   analyses/          saved analyses (created automatically)
   test_data/         small sample CSVs
 frontend/
+  Dockerfile         frontend image (Node build stage + nginx)
+  nginx.conf         serves the app and forwards /api to the backend container
   src/App.jsx        sidebar and page switching
   src/api.js         calls to the backend
   src/pages/         Dashboard, Analyze, History, AnalysisPage, Report
@@ -165,12 +212,18 @@ code change → git commit & push → CI (build + tests) → CD (deploy) → upd
 
 ### CI – `.github/workflows/ci.yml`
 
-Runs on every push to `main`, every pull request to `main`, and manually from the Actions tab. Two jobs run in parallel:
+Runs on every push to `main`, every pull request to `main`, and manually from the Actions tab. Three jobs run in
+parallel:
 
 | Job | Steps |
 |---|---|
 | Frontend build | checkout → Node 22 → `npm ci` → `npm run build` (there is no lint/test script, so the production build is the check) |
 | Backend validation | checkout → Python 3.12 → `pip install -r backend/requirements.txt` → import the FastAPI app and load the Phase 1 models → `python backend/test_engine.py` (16 checks, including RF accuracy and HGB macro-F1 on the 40K test set equal to Phase 1) |
+| Docker build and smoke test | checkout → `docker compose build` → `docker compose up -d --wait` → request the page, `/api/health` and a 200-row `/api/analyze` through the frontend container → `docker compose down -v` |
+
+A green CI run shows that the code builds, the tests pass and the containers start and answer requests. It does not
+by itself prove model accuracy on new networks or production readiness, and the Docker images are not pushed to a
+registry or deployed to a server.
 
 ### CD – `.github/workflows/deploy.yml`
 
@@ -217,5 +270,5 @@ separate deployment task.
 
 ## Out of scope
 
-Not part of this project: Docker, backend cloud hosting, live packet capture, user accounts and a database server.
+Not part of this project: backend cloud hosting, pushing images to a container registry, live packet capture, user accounts and a database server.
 Recommendations are decision support for a security analyst, not automatic enforcement.

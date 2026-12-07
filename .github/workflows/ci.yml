@@ -1,5 +1,5 @@
 # Continuous Integration: runs on every push to main and on every pull request to main.
-# Two jobs run in parallel. The workflow passes only if both pass.
+# Three jobs run in parallel. The workflow passes only if all three pass.
 name: CI
 
 on:
@@ -64,3 +64,30 @@ jobs:
       # on the 40K held-out test set, which must equal the Phase 1 results.
       - name: Run backend tests
         run: python backend/test_engine.py
+
+  docker:
+    name: Docker images build and smoke test (Compose)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build Docker images
+        run: docker compose build
+
+      # Start both containers and send real requests through the frontend container (nginx -> backend).
+      - name: Start the stack and test it
+        run: |
+          docker compose up -d --wait
+          docker compose ps
+          curl -fsS http://localhost:3000/ | grep -q 'id="root"'
+          curl -fsS http://localhost:3000/api/health | python3 -c "import sys, json; d = json.load(sys.stdin); assert d['artifacts_loaded'], d; print('health ok, models loaded')"
+          curl -fsS -F "file=@backend/test_data/sample_small.csv" http://localhost:3000/api/analyze | python3 -c "import sys, json; s = json.load(sys.stdin)['summary']; assert s['total_records'] == 200, s; print('analyze ok:', s['decision_counts'])"
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
