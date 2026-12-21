@@ -1,0 +1,54 @@
+# The whole system with one command:  docker compose up -d --build --wait
+#
+#   browser -> frontend (Next.js) -> backend (PHP REST API) -> ml-service (Python, internal only)
+#
+# Settings can be changed in .env (copy .env.example).
+name: nids-capstone
+
+services:
+  ml-service:
+    build:
+      context: .
+      dockerfile: ml-service/Dockerfile
+    container_name: capstone-ml
+    restart: unless-stopped
+    # No ports: only the PHP API can reach it, over the Compose network.
+
+  backend:
+    build: ./backend
+    container_name: capstone-backend
+    restart: unless-stopped
+    environment:
+      ML_SERVICE_URL: http://ml-service:8001
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3001,http://127.0.0.1:3001}
+    ports:
+      - "${API_PORT:-8081}:80"
+    volumes:
+      - analyses:/var/www/html/storage   # keeps the History when containers are replaced
+    depends_on:
+      ml-service:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: capstone-frontend
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://backend
+    ports:
+      - "${WEB_PORT:-3001}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Ansible control node. Not started by `up`; run it with:  docker compose run --rm --build ansible
+  ansible:
+    build: ./ansible
+    profiles: [tools]
+    volumes:
+      - ./ansible:/ansible:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: ["ansible-playbook", "install_monitoring.yml"]
+
+volumes:
+  analyses:
