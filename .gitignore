@@ -1,35 +1,38 @@
-# ---------- Python ----------
+# Dependencies and build output
+node_modules/
+.next/
+vendor/
 __pycache__/
 *.py[cod]
 .venv/
-venv/
-env/
-.ipynb_checkpoints/
-.pytest_cache/
+.phpunit.cache/
+e2e/test-results/
+e2e/playwright-report/
 
-# ---------- Node / Vite ----------
-frontend/node_modules/
-frontend/dist/
+# Runtime data
+backend/storage/
 *.log
 
-# ---------- Secrets and local settings ----------
+# Secrets and local settings
 .env
 .env.*
 !.env.example
+!frontend/.env.development
+*.pem
+*.ppk
 .claude/
 .vscode/
 .idea/
+.ipynb_checkpoints/
 
-# ---------- Runtime data (created when the app is used) ----------
-backend/analyses/
+# LaTeX intermediate files (main.pdf is committed)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
 
-# ---------- Large datasets (not needed to run or test the app) ----------
-# Only the 40K held-out test set is kept, because backend/test_engine.py uses it.
-csv files/CIC_IoT_2023_200K.csv
-csv files/CIC_IoT_2023_train_160K.csv
-
-# ---------- Other local files ----------
-*.pdf
-230920_Devops (1) - Copy.ipynb
 Thumbs.db
 .DS_Store
