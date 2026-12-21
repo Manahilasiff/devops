@@ -1,0 +1,232 @@
+% Compile:  see README.md in this folder (or upload the folder to Overleaf and press Recompile).
+% Format:   IEEEtran, journal mode. For another journal, replace the class and the bibliography style.
+\documentclass[journal]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\renewcommand{\ttdefault}{lmtt} % Latin Modern typewriter, present in every TeX installation
+\usepackage{amsmath,booktabs,graphicx,cite,url,array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{Confidence-Gated Security Recommendations for IoT Intrusion Detection, with a Reproducible DevOps Deployment}
+
+% TODO before submission: add the department, university, city, e-mail address and any co-authors.
+\author{Manahil Asif}
+
+\maketitle
+
+\begin{abstract}
+A network intrusion detector that names an attack still leaves the analyst to decide what to do, and a system that maps each predicted class to fixed advice gives wrong advice whenever the classifier is wrong. We present a recommendation engine for the CICIoT2023 dataset that withholds category-specific advice when the classifier is unsure. It combines a Random Forest (benign or attack) with a histogram-based gradient boosting classifier (eight categories), a confidence threshold chosen on validation data, per-alert evidence, and playbooks whose actions cite MITRE ATT\&CK mitigations. On 40,000 held-out traffic windows, the share of attack windows that receive advice for the wrong category falls from 0.502\% without the gate to 0.031\% with it. In a leave-one-class-out test it falls from 52.9\% to 14.6\%. The cost is that 2.6\% of all windows, and 41.3\% of benign windows, go to an analyst. The system runs as three containers (Next.js, PHP and Python) that start with one command. Automated tests in GitHub Actions compare the deployed models with the results reported here.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Intrusion detection, Internet of Things, selective classification, MITRE ATT\&CK, reproducibility, DevOps, containers.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{I}{oT} devices such as cameras, plugs and sensors are often attacked and can rarely protect themselves, so detection is usually done on the network. Machine learning detectors reach high accuracy on public datasets, but their output is a label. An analyst who reads ``DDoS'' or ``Recon'' still has to decide on a response.
+
+The simplest way to help is a lookup table from class to advice. Its weakness is that it trusts every prediction. A detector also works in an open world, where some attacks were never in the training data \cite{sommer2010}, and a lookup table gives confident advice for those too.
+
+This paper makes three contributions:
+\begin{itemize}
+\item a deterministic recommendation engine for the CICIoT2023 categories \cite{neto2023} that declines to give category-specific advice when the classifier's confidence is below a threshold chosen on validation data;
+\item an evaluation of the advice itself, in terms of correct, wrong, deferred and missed recommendations, on known categories and on categories removed from training;
+\item a containerized implementation with automated tests that compare the deployed models with the reported results.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Explanation and response}
+Wang \emph{et al.} \cite{wang2020} used SHAP to explain an intrusion detector, and El Houda \emph{et al.} \cite{elhouda2022} combined several explanation methods for IoT traffic. The survey by Neupane \emph{et al.} \cite{neupane2022} asks for explanations that suit the people who use them. Gyawali \emph{et al.} \cite{gyawali2024} derive actionable insights from counterfactual explanations. Work on intrusion response systems \cite{inayat2016} studies how a response is selected once an attack is known.
+
+Recent systems generate the advice with large language models. Islam and Saha \cite{islam2026} pair neural detectors with retrieval-augmented generation on CICIDS2018 and UNSW-NB15. Ikbarieh \emph{et al.} \cite{ikbarieh2025} do so for multi-class attacks on Edge-IIoTset and CICIoT2023, and score the generated text with a panel of judge models.
+
+\subsection{Knowing when not to answer}
+Selective classification accepts a prediction only above a confidence level \cite{geifman2017}, and the maximum class probability is a common baseline for detecting errors and unfamiliar inputs \cite{hendrycks2017}. Two recent works apply the idea to intrusion alerts. OpenTriIDS \cite{wu2026} accepts, routes or rejects samples using the confidence of a Random Forest and distances to class prototypes, with CIC-IoT-2023 as one of its datasets. Li \cite{li2026} studies risk certificates for automated decisions, with ATT\&CK-aligned triage by language models as the worked case.
+
+\subsection{Position of this work}
+Confidence gating, open-set triage and ATT\&CK mapping all exist separately. Our engine joins them for IoT traffic with fixed, auditable text in place of generated text, and we measure how often the advice would have been wrong. We do not propose a new learning algorithm.
+
+\section{Dataset and Models}
+\subsection{Data}
+CICIoT2023 contains 33 attacks against a topology of 105 IoT devices \cite{neto2023}. Each row describes a window of packets. We use 160,000 training rows and 40,000 test rows taken from separate splits of a public repackaging \cite{hfdata}, with 40 numeric features and eight categories (Table~\ref{tab:data}). The classes are very unbalanced: 97.65\% of the test windows are attacks, so a detector that always answers ``attack'' already has an accuracy of 0.977. We therefore report macro-averaged F1 and the Matthews correlation coefficient (MCC) next to accuracy.
+
+\begin{table}[t]
+\caption{Windows per Category}
+\label{tab:data}
+\centering
+\begin{tabular}{lrr}
+\toprule
+Category & Train & Test \\
+\midrule
+DDoS & 116,204 & 29,152 \\
+DoS & 27,887 & 6,877 \\
+Mirai & 9,101 & 2,263 \\
+Benign & 3,860 & 939 \\
+Spoofing & 1,671 & 447 \\
+Recon & 1,167 & 292 \\
+Web-based & 55 & 18 \\
+BruteForce & 55 & 12 \\
+\midrule
+Total & 160,000 & 40,000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Baseline and additional models}
+The baseline is the set of five algorithms from the dataset paper: Logistic Regression, Perceptron, AdaBoost, Random Forest \cite{breiman2001} and a neural network. Their hyper-parameters are not published, so we use scikit-learn defaults \cite{pedregosa2011}. We add histogram-based gradient boosting (HGB) \cite{friedman2001,ke2017} and $k$-nearest neighbors, tuned on a stratified 20\% validation split of the training file. No choice was made on the test set.
+
+\subsection{Recommendation engine}
+Let $p$ be the highest class probability of the HGB classifier for a window and $c$ the matching category. The engine makes one of four decisions:
+\begin{itemize}
+\item $p < \tau$: defer to an analyst, with the two most likely categories and triage steps;
+\item $c$ is Benign: no action;
+\item $c$ is an attack category with a playbook: issue the playbook;
+\item any other label: generic triage only.
+\end{itemize}
+The threshold $\tau$ is the smallest value for which accepted predictions have at most 0.1\% error on the validation split. This gave $\tau = 0.75$, with 98.05\% of validation windows accepted at an error of 0.092\% (Fig.~\ref{fig:risk}).
+
+Every action in a playbook cites an ATT\&CK mitigation \cite{strom2018,attack}. Flood playbooks add steps for the protocol seen in the window (SYN, UDP, ICMP, HTTP or GRE). Each alert also lists the three features that deviate most from the benign training profile. The deployed application has one more rule: if the Random Forest and the HGB classifier disagree on whether a window is an attack, the window is deferred.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{novelty_risk_coverage_validation.png}
+\caption{Risk and coverage on the validation split, used to select $\tau$.}
+\label{fig:risk}
+\end{figure}
+
+\section{Results}
+\subsection{Classification}
+Table~\ref{tab:models} compares the models on the 40,000 test windows. Random Forest is the best binary detector and HGB has the highest macro-F1 on eight categories. The 95\% bootstrap intervals of the two overlap in both tasks, so neither is clearly better. The five baseline algorithms reproduce the ranking of the dataset paper for binary detection, and Random Forest is within 0.006 macro-F1 of the published value in both tasks. The largest difference is the eight-category AdaBoost result (0.582 here, 0.369 published). The published configuration is unknown, so we cannot explain it with certainty.
+
+\begin{table}[t]
+\caption{Test-Set Results (40,000 Windows)}
+\label{tab:models}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{Binary} & \multicolumn{3}{c}{Eight categories} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Model & Acc. & F1 & MCC & Acc. & F1 & MCC \\
+\midrule
+Majority class & .977 & .494 & .000 & .729 & .105 & .000 \\
+Perceptron$^{*}$ & .983 & .733 & .517 & .813 & .469 & .529 \\
+Logistic Regr.$^{*}$ & .989 & .870 & .742 & .830 & .529 & .576 \\
+AdaBoost$^{*}$ & .994 & .942 & .884 & .980 & .582 & .956 \\
+Neural network$^{*}$ & .993 & .924 & .849 & .988 & .694 & .973 \\
+Random Forest$^{*}$ & \textbf{.996} & \textbf{.960} & \textbf{.919} & \textbf{.995} & .718 & \textbf{.988} \\
+KNN & .992 & .921 & .842 & .956 & .659 & .899 \\
+HGB & .996 & .954 & .909 & .989 & \textbf{.723} & .975 \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize F1 is macro-averaged. $^{*}$Algorithm used in the dataset paper \cite{neto2023}.}
+\end{tabular}
+\end{table}
+
+\subsection{Quality of the recommendations}
+Table~\ref{tab:advice} compares three systems on the test set: (A) the binary detector with generic advice, (B) the category model with a lookup table, and (C) the gated engine. Relative to B, the gate cuts wrong-category advice by 94\% and false-alarm playbooks for benign windows from 16.29\% to 1.06\%. In exchange, 1.62\% of attack windows and 41.32\% of benign windows are deferred. That is 1,020 of 40,000 windows.
+
+\begin{table}[t]
+\caption{Advice Given on Known Categories (\%)}
+\label{tab:advice}
+\centering
+\begin{tabular}{lccc}
+\toprule
+ & A & B & C \\
+\midrule
+\multicolumn{4}{l}{\emph{Attack windows} ($n=39{,}061$)} \\
+\quad correct category & 0 & 99.29 & 98.33 \\
+\quad wrong category & 0 & 0.502 & \textbf{0.031} \\
+\quad generic advice only & 99.82 & -- & -- \\
+\quad deferred & 0 & 0 & 1.62 \\
+\quad missed & 0.18 & 0.21 & \textbf{0.02} \\
+\multicolumn{4}{l}{\emph{Benign windows} ($n=939$)} \\
+\quad false-alarm advice & 8.31 & 16.29 & \textbf{1.06} \\
+\quad deferred & 0 & 0 & 41.32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Unseen categories}
+We removed one category at a time from training (Recon, Spoofing, Web-based and BruteForce) and scored the 769 test windows of the removed categories. Without the gate, 52.9\% of these windows receive advice for a wrong category and 47.1\% are called benign. With the gate the figures are 14.6\% and 31.9\%, and the remaining 53.6\% go to an analyst. The gate cannot stop an unknown attack that the model confidently calls benign.
+
+\subsection{Threats to validity}
+The feature \texttt{IAT} behaves like a fingerprint of the capture session. Without it, the eight-category accuracy of Random Forest falls from 0.995 to 0.894 and macro-F1 from 0.718 to 0.630. Scores on another network would probably be lower than those in Table~\ref{tab:models}, and the same concern applies to published results that use this feature. The Web-based and BruteForce categories have 18 and 12 test windows, too few for reliable per-class estimates. Removing the 1,986 test windows that also occur in the training file changes macro-F1 by at most 0.0006.
+
+\section{Reproducibility and Deployment}
+\label{sec:devops}
+\subsection{Architecture}
+The system has three services (Fig.~\ref{fig:arch}). A Next.js application serves the interface and forwards API calls. A PHP 8.3 REST API validates uploads, stores results and applies the cross-origin policy. A Python service loads the saved models and runs the engine. It has no public port. The models are the files produced by the experiments above and are never retrained during deployment.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize, node distance=5mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum width=52mm, minimum height=8mm, fill=white},
+  arr/.style={-{Latex[length=2mm]}, semithick}]
+\node[box] (b) {Browser};
+\node[box, below=7mm of b] (f) {Next.js 16 frontend (port 3000)};
+\node[box, below=of f] (p) {PHP 8.3 REST API (Apache, port 80)\\upload checks, history, CORS};
+\node[box, below=of p] (m) {Python 3.12 ML service (port 8001)\\Random Forest, HGB, engine};
+\begin{scope}[on background layer]
+\node[draw, dashed, rounded corners=3pt, fill=black!4, inner sep=2.5mm, fit=(f)(p)(m)] (c) {};
+\end{scope}
+\node[anchor=north, below=0.5mm of c] {Docker Compose network};
+\draw[arr] (b) -- (f);
+\draw[arr] (f) -- (p);
+\draw[arr] (p) -- (m);
+\end{tikzpicture}
+\caption{Deployed services. Port numbers are those inside the containers.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Containers}
+Each service has a multi-stage Dockerfile. Build tools and development packages stay in the earlier stages, and a \texttt{.dockerignore} file keeps the datasets and notebooks out of the build. The versions that matter for the results are pinned: the models are loaded with scikit-learn 1.6.0, the version that saved them. \texttt{docker compose up} starts the services in order, and each waits until the health check of the previous one passes.
+
+\subsection{Continuous integration}
+Three GitHub Actions workflows run independently, so a failure points to its source:
+\begin{itemize}
+\item \texttt{backend-ci.yml} runs the PHP unit tests, and 18 checks on the ML service. Two of these require the Random Forest accuracy (0.996325) and the HGB macro-F1 (0.7234) on the 40,000 test windows to equal the values in this paper.
+\item \texttt{frontend-ci.yml} runs the linter, unit tests and production build.
+\item \texttt{integration-e2e.yml} builds the full stack, uploads a file through a real browser, and compares the decisions with known values.
+\end{itemize}
+
+\subsection{Configuration and cloud deployment}
+An Ansible playbook installs monitoring tools in the running containers and checks each service from inside. It is run twice in the integration workflow, and the second run must report no change. For cloud deployment, the repository contains a script and a guide for an Ubuntu server on AWS EC2.
+% TODO after deploying: add the instance type, the region, the public address and the date of the test.
+
+\subsection{Verification}
+Table~\ref{tab:verify} lists the checks made on a Windows 11 laptop with Docker Engine 29.10.1. The deployed system gives the same decisions on the 40,000 test windows as the original Python application. The 13 disagreements between the two classifiers are added to the 1,020 low-confidence windows, which makes 1,033 deferred windows.
+
+\begin{table}[t]
+\caption{Verification of the Deployed System}
+\label{tab:verify}
+\centering
+\begin{tabular}{@{}p{0.46\columnwidth}p{0.46\columnwidth}@{}}
+\toprule
+Check & Result \\
+\midrule
+ML service checks & 18 of 18 passed \\
+PHP unit tests & 15 of 15 passed \\
+Frontend unit tests & 4 of 4 passed \\
+API and browser tests & 5 of 5 passed \\
+%ANSIBLE%
+40,000 test windows sent through all three containers & 38,420 playbook, 547 no action, 1,033 deferred \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion}
+Withholding advice at low confidence removes most of the wrong recommendations that a lookup table would give, and it sends 2.6\% of the test windows to an analyst. The main weakness is that 31.9\% of windows from unseen attack categories are still treated as benign. A detector for out-of-distribution traffic, and an evaluation on a second network without the \texttt{IAT} feature, are the next steps.
+
+\section*{Data and Code Availability}
+The source code, trained models, result tables, notebook and the training and test files are in the project repository: \url{https://github.com/Manahilasiff/devops}, branch \texttt{capstone}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
