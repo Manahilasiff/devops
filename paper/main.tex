@@ -200,7 +200,7 @@ An Ansible playbook installs monitoring tools in the running containers and chec
 % TODO after deploying: add the instance type, the region, the public address and the date of the test.
 
 \subsection{Verification}
-Table~\ref{tab:verify} lists the checks made on a Windows 11 laptop with Docker Engine 29.10.1. The deployed system gives the same decisions on the 40,000 test windows as the original Python application. The 13 disagreements between the two classifiers are added to the 1,020 low-confidence windows, which makes 1,033 deferred windows.
+Table~\ref{tab:verify} lists the checks. All tests in the table passed in GitHub Actions on an Ubuntu runner, which is also where the Ansible playbook was run. The 40,000-window upload was made on a Windows 11 laptop with Docker Engine 29.10.1. The deployed system gives the same decisions on the 40,000 test windows as the original Python application. The 13 disagreements between the two classifiers are added to the 1,020 low-confidence windows, which makes 1,033 deferred windows.
 
 \begin{table}[t]
 \caption{Verification of the Deployed System}
@@ -214,7 +214,7 @@ ML service checks & 18 of 18 passed \\
 PHP unit tests & 15 of 15 passed \\
 Frontend unit tests & 4 of 4 passed \\
 API and browser tests & 5 of 5 passed \\
-%ANSIBLE%
+Ansible playbook, run twice & no change on the second run \\
 40,000 test windows sent through all three containers & 38,420 playbook, 547 no action, 1,033 deferred \\
 \bottomrule
 \end{tabular}
