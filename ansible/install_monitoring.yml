@@ -1,0 +1,60 @@
+# Installs monitoring tools in every container and checks each service from the inside.
+#   docker compose run --rm --build ansible
+# Safe to run again: a second run must report changed=0 (verify_idempotence.sh checks this).
+- name: Install monitoring in all containers
+  hosts: containers
+  gather_facts: false
+
+  vars:
+    monitoring_packages:
+      - curl      # HTTP checks
+      - htop      # live process view
+      - procps    # ps, free, top
+      - sysstat   # iostat, pidstat
+
+  tasks:
+    # The images are minimal. Ansible modules need Python, so it is installed with a raw command first.
+    - name: Install Python for Ansible if it is missing
+      ansible.builtin.raw: >-
+        if [ -x /usr/bin/python3 ] && dpkg -s python3-apt >/dev/null 2>&1; then echo present;
+        else apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq
+        --no-install-recommends python3 python3-apt >/dev/null && echo installed; fi
+      register: python_bootstrap
+      changed_when: "'installed' in python_bootstrap.stdout"
+
+    - name: Install monitoring packages
+      ansible.builtin.apt:
+        name: "{{ monitoring_packages }}"
+        state: present
+        install_recommends: false
+        update_cache: true
+        cache_valid_time: 86400
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    - name: Install the status script
+      ansible.builtin.template:
+        src: templates/nids-status.sh.j2
+        dest: /usr/local/bin/nids-status
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Verify that every package is installed
+      ansible.builtin.assert:
+        that: item in ansible_facts.packages
+        quiet: true
+      loop: "{{ monitoring_packages }}"
+
+    - name: Run the status script
+      ansible.builtin.command: /usr/local/bin/nids-status
+      register: status
+      changed_when: false
+
+    - name: Show the status
+      ansible.builtin.debug:
+        msg: "{{ status.stdout_lines }}"

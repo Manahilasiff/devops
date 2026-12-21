@@ -1,0 +1,9 @@
+#!/bin/sh
+# Installed by Ansible (install_monitoring.yml). Fails if the service does not answer.
+set -e
+code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' '{{ health_url }}')
+echo "service:   {{ inventory_hostname }}"
+echo "health:    HTTP $code"
+echo "processes: $(ps -e --no-headers | wc -l)"
+echo "memory:    $(ps -eo rss= | awk '{s += $1} END {printf "%.0f MB resident", s / 1024}')"
+[ "$code" = 200 ]
