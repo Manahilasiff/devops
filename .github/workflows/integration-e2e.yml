@@ -1,0 +1,61 @@
+# Quality gate: builds the whole Compose stack and uses it like a person would.
+# Runs on every push and pull request, whatever changed, because either side can break the other.
+name: Integration E2E
+
+on:
+  push:
+    branches: [main, capstone]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Compose stack, browser tests, Ansible
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and start the stack
+        run: |
+          docker compose up -d --build --wait
+          docker compose ps
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the API and browser tests
+        working-directory: e2e
+        run: npm test
+
+      - name: Run the Ansible playbook twice (the second run must change nothing)
+        run: docker compose run --rm --build ansible sh verify_idempotence.sh
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs
+
+      - name: Keep the browser test report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

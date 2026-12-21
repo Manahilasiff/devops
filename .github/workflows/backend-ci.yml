@@ -1,0 +1,42 @@
+# Backend quality check, independent of the frontend.
+# Two jobs, so a failure shows at once whether PHP or the ML service broke.
+name: Backend CI
+
+on:
+  push:
+    branches: [main, capstone]
+    paths: ["backend/**", "ml-service/**", "research/**", ".github/workflows/backend-ci.yml"]
+  pull_request:
+    paths: ["backend/**", "ml-service/**", "research/**", ".github/workflows/backend-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php-api:
+    name: PHP API (syntax, PHPUnit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The "test" stage checks the syntax and runs PHPUnit on the same PHP version as production.
+      - name: Run the test stage
+        run: docker build --target test --progress=plain backend
+      - name: Build the production image
+        run: docker build backend
+
+  ml-service:
+    name: ML service (Phase 1 models)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml-service/requirements.txt
+      - name: Install dependencies
+        run: pip install -r ml-service/requirements.txt
+      # Includes RF accuracy and HGB macro-F1 on the 40K test set, which must equal Phase 1.
+      - name: Run the 18 engine and model checks
+        run: python ml-service/tests/test_engine.py
