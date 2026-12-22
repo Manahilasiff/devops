@@ -20,7 +20,6 @@ backend/storage/
 !frontend/.env.development
 *.pem
 *.ppk
-.claude/
 .vscode/
 .idea/
 .ipynb_checkpoints/
