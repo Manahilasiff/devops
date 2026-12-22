@@ -44,8 +44,11 @@ On the server:
 ```bash
 git clone --depth 1 --branch capstone https://github.com/Manahilasiff/devops.git nids-capstone
 cd nids-capstone
-bash deploy/ec2-setup.sh
+nohup bash deploy/ec2-setup.sh > setup.log 2>&1 &
+tail -f setup.log
 ```
+
+Run it in the background like this. The browser terminal of EC2 Instance Connect can close during the long build, and a script started in the foreground stops with it. If the terminal closes, connect again and run `tail -f ~/nids-capstone/setup.log`.
 
 The script adds swap, installs Docker and Compose from Docker's own repository, writes `.env` with port 80, builds the images and starts them. The build is slow on a small instance.
 

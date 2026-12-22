@@ -197,7 +197,7 @@ Three GitHub Actions workflows run independently, so a failure points to its sou
 
 \subsection{Configuration and cloud deployment}
 An Ansible playbook installs monitoring tools in the running containers and checks each service from inside. It is run twice in the integration workflow, and the second run must report no change. For cloud deployment, the repository contains a script and a guide for an Ubuntu server on AWS EC2.
-% TODO after deploying: add the instance type, the region, the public address and the date of the test.
+We deployed it on 22 December 2026 to a t3.micro instance (2 vCPUs, 1 GiB of memory) in the AWS Asia Pacific (Sydney) region, running Ubuntu 26.04 with a 4 GiB swap file. The security group opens port 22 for SSH and port 80 for the web interface. The first build stopped when the browser-based SSH session closed, so the script is now run in the background and its output written to a log file. From a laptop outside AWS, the health endpoint of the public address reported both models as loaded, and an upload of the 200-row sample file gave 191 playbooks, 5 no-action decisions and 4 deferrals, the same result as the local stack.
 
 \subsection{Verification}
 Table~\ref{tab:verify} lists the checks. All tests in the table passed in GitHub Actions on an Ubuntu runner, which is also where the Ansible playbook was run. The 40,000-window upload was made on a Windows 11 laptop with Docker Engine 29.10.1. The deployed system gives the same decisions on the 40,000 test windows as the original Python application. The 13 disagreements between the two classifiers are added to the 1,020 low-confidence windows, which makes 1,033 deferred windows.
